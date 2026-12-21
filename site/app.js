@@ -1,5 +1,5 @@
 import {
-  TYPE_NAMES, TYPE_SHORT, typeShares, siteLeaders, rxSites, totals,
+  TYPE_NAMES, TYPE_SHORT, COMMON_SITES, typeShares, siteLeaders, rxSites, totals,
   findAddress, normalizeAddress, shardOf, prescription, headline, siteHeatLevel, displayDomain, josa,
 } from "./lib.mjs";
 
@@ -105,6 +105,17 @@ function paintChips() {
 }
 
 // ---------- 업종 처방전 ----------
+// 색에는 뜻이 있다: AI 서비스마다 제 색(표 열·처방 ②·태그), 출처 종류마다 제 색(1·2·3위·막대). 흰 글자 대비 모두 4.5 이상.
+const AIC = ["#4C5FD5", "#177A45", "#B54A24", "#2F6FD6", "#B8367A", "#7656C9"];
+const ALPHA = [0, 0.14, 0.32, 0.58, 1];
+const aiColor = (i) => AIC[i % AIC.length];
+const tint = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+const cellStyle = (i, v) => { const l = siteHeatLevel(v); return `--bg:${tint(aiColor(i), ALPHA[l])};--fg:${l === 4 ? "#fff" : "var(--ink)"}`; };
+const typeColor = (t) => `var(--t-${TYPE_SHORT[t] ? t : "other"})`;
+const siteLabel = (d) => COMMON_SITES[d] || displayDomain(d);
+const MAP_ROWS = 8, MAP_MAX = 15;
+let mapMode = "count", mapAll = false, shown = null; // 지금 화면의 업종 자료
+
 async function showCategory(key) {
   const meta = byKey[key];
   currentKey = key;
@@ -122,73 +133,68 @@ async function showCategory(key) {
   }
   const models = catalog.models;
   const [, answers, cited] = totals(cat);
+  const ranked = rxSites(cat);
+  const leaders = siteLeaders(cat, models);
+  if (shown?.key !== key) mapAll = false;
+  shown = { key, cat, models, ranked, leaders, answers };
 
-  // 결론
+  // 위치와 숫자
   const crumbs = pathOf(key).slice(0, -1).map((p) => (p.week ? `<a href="${catLink(p.key)}">${esc(p.name)}</a>` : esc(p.name)));
-  crumbs.push(esc(cat.name));
+  crumbs.push(`<b style="color:var(--ink)">${esc(cat.name)}</b>`);
   const stale = cat.week !== catalog.week ? ` · 다른 업종보다 오래된 자료` : "";
-  $("crumb").innerHTML = `${crumbs.join(" / ")} · ${esc(cat.week)}에 시작한 주${stale}`;
-  $("headline").textContent = headline(cat);
+  $("crumb").innerHTML = `${crumbs.join(" › ")} · ${esc(cat.week)}에 시작한 주${stale}`;
   $("f-q").textContent = `${meta.questions}개`;
   $("f-a").textContent = `${answers}개`;
-  $("f-a-label").textContent = `AI 답변 (${models.filter((_, i) => cat.surfaces[i][1]).length}곳)`;
+  $("f-a-label").textContent = `AI ${models.filter((_, i) => cat.surfaces[i][1]).length}곳 답변`;
   $("f-c").textContent = answers ? pct(cited / answers) : "–";
 
-  // 어디서 읽나
-  const shares = typeShares(cat).filter((s) => s.responses > 0);
-  const max = Math.max(...shares.map((s) => s.share), 0.01);
-  $("bars").classList.remove("all");
-  $("bars").innerHTML = shares.map((s, i) => `<li class="${i < 2 ? "hi" : ""}">
-      <span class="name">${TYPE_NAMES[s.type]}</span>
-      <span class="track" role="img" aria-label="${TYPE_NAMES[s.type]} ${pct(s.share)}"><span class="fill" style="display:block;width:${(s.share / max) * 100}%"></span></span>
-      <span class="v">${pct(s.share)}</span></li>`).join("");
-  const hiddenCount = Math.max(0, shares.length - 6);
-  $("bars-more").hidden = !hiddenCount;
-  $("bars-more").textContent = `나머지 ${hiddenCount}종류 보기`;
+  // 결론과 1·2·3위
+  $("headline").textContent = headline(cat);
+  const top3 = ranked.slice(0, 3);
+  const max = Math.max(...top3.map((d) => d.share), 0.01);
+  $("podium").innerHTML = top3.map((d, k) => `<li style="--c:${typeColor(d.t)}">
+      <div class="rk"><span>${k + 1}위</span><span>${esc(TYPE_SHORT[d.t] || d.t)}</span></div>
+      <div class="name">${esc(siteLabel(d.d))}</div>
+      <div class="num"><b>${pct(d.share)}</b><span>답변 ${d.r}개</span></div>
+      <div class="track" aria-hidden="true"><div class="fill" style="width:${(d.share / max) * 100}%"></div></div></li>`).join("");
+  $("podium").hidden = !top3.length;
+  $("podium-note").textContent = top3.length ? `AI 답변 ${answers}개 가운데 그 사이트를 인용한 답변의 비율입니다. 한 답변이 여러 곳을 인용하므로 합이 100%를 넘을 수 있습니다.` : "";
 
   // 처방
   $("rx-for").textContent = `이번 주 ${cat.name} 손님을 위해 먼저 챙길 곳`;
-  $("rx").innerHTML = prescription(cat, models).map((it) => `<li><div><div class="t">${esc(it.title)}</div><div class="d">${esc(it.text)}</div></div></li>`).join("");
+  const items = prescription(cat, models);
+  $("rx").innerHTML = items.map((it, k) => {
+    const isPage = k === items.length - 1 && k > 0 && it.title.includes("글");
+    const c = it.ai != null ? `--c:${aiColor(it.ai)}` : isPage ? "--c:var(--amber);--cf:var(--amber-ink)" : "";
+    let title = esc(it.title);
+    if (it.ai != null) title = title.replace(esc(models[it.ai].name), `<span style="color:${aiColor(it.ai)}">${esc(models[it.ai].name)}</span>`);
+    return `<li><span class="n" style="${c}" aria-hidden="true">${k + 1}</span><div><div class="t">${title}${isPage ? `<span class="badge">글</span>` : ""}</div><div class="d">${esc(it.text)}</div></div></li>`;
+  }).join("");
+  $("rx-copied").textContent = "";
   const s = $("seal");
   s.classList.remove("stamp");
   void s.offsetWidth;
   s.classList.add("stamp");
 
-  // AI마다: 사이트 표(넓은 화면)와 목록(휴대폰). 열은 많이 인용된 사이트에, AI마다 1순위인 사이트를 더한다.
-  const leaders = siteLeaders(cat, models);
-  const ranked = rxSites(cat);
-  const cols = [...new Set([...ranked.slice(0, 6).map((d) => d.d), ...leaders.filter((l) => l.site).map((l) => l.site)])]
-    .map((d) => ranked.find((x) => x.d === d));
-  $("heat").innerHTML = `<thead><tr><th scope="col" style="width:16%"><span class="sr">AI 서비스</span></th>${cols.map((d) => `<th scope="col" class="site" style="width:${(84 / cols.length).toFixed(1)}%">${esc(displayDomain(d.d))}</th>`).join("")}</tr></thead><tbody>${
-    models.map((m, i) => {
-      const answered = cat.surfaces[i][1];
-      return `<tr><th scope="row">${esc(m.name)}</th>${cols.map((d) => {
-        if (!answered) return `<td class="na">답변 없음</td>`;
-        const v = d.by[i] / answered;
-        const best = leaders[i].site === d.d;
-        return `<td class="l${siteHeatLevel(v)}${best ? " best" : ""}" title="${esc(m.name)} · ${esc(displayDomain(d.d))} 답변 ${d.by[i]}개">${pct(v)}${best ? `<span class="sr"> (가장 많음)</span>` : ""}</td>`;
-      }).join("")}</tr>`;
-    }).join("")
-  }</tbody>`;
-  $("leaders").innerHTML = leaders.map((l) => `<li><b>${esc(l.name)}</b>${l.site
-    ? `<span>${esc(displayDomain(l.site))}<span class="pill" style="background:var(--h${siteHeatLevel(l.share)});${siteHeatLevel(l.share) === 4 ? "color:#fff" : ""}">${pct(l.share)}</span></span>`
-    : `<span>${l.answered ? "많이 인용된 사이트 없음" : "이번 주 답변 없음"}</span>`}</li>`).join("");
+  paintMap();
 
-  // 많이 읽은 사이트
-  $("sites-lead").textContent = `이번 주 ${cat.name} 답변에서 인용이 많은 순서입니다. 「많이 인용된 글」을 누르면 펼쳐집니다.`;
-  const top = cat.domains.slice(0, 10);
-  const topR = Math.max(...top.map((d) => d.r), 1);
-  $("sites").innerHTML = `<thead><tr><th scope="col" style="width:7%">순위</th><th scope="col" style="width:37%">사이트</th><th scope="col" style="width:16%">종류</th><th scope="col" style="width:14%">인용한 AI</th><th scope="col" style="width:26%" class="num">인용한 답변</th></tr></thead><tbody>${
-    top.map((d, i) => {
-      const n = d.by.filter((x) => x > 0).length;
-      const who = models.map((m, j) => [m.name, d.by[j]]).filter(([, k]) => k > 0).sort((x, y) => y[1] - x[1]);
-      return `<tr><td class="rank">${i + 1}</td>
-        <th scope="row"><span class="dom">${esc(displayDomain(d.d))}</span>${d.urls.length ? `<details><summary>많이 인용된 글 ${d.urls.length}개</summary><ul>${d.urls.map((u) => `<li><a href="${esc(u.u)}" rel="nofollow noopener" target="_blank">${esc(u.t || u.u)}</a> (${u.r})</li>`).join("")}</ul></details>` : ""}</th>
-        <td><span class="dot" style="--c:var(--t-${esc(d.t)})">${TYPE_SHORT[d.t] || esc(d.t)}</span></td>
-        <td title="${esc(who.map(([nm, k]) => `${nm} ${k}`).join(", "))}">${n === models.length ? `${n}곳 모두` : `${n}곳`}</td>
-        <td><div class="meter"><span class="track" aria-hidden="true"><span class="fill" style="display:block;width:${(d.r / topR) * 100}%"></span></span><b>${d.r}</b></div></td></tr>`;
-    }).join("")
-  }</tbody>`;
+  // 휴대폰: AI마다 1순위, 많이 읽은 사이트
+  $("leaders").innerHTML = leaders.map((l) => `<li style="--c:${aiColor(l.i)}"><span class="who"><i aria-hidden="true"></i>${esc(l.name)}</span>${l.site
+    ? `<span>${esc(siteLabel(l.site))}</span><span class="pill" style="${cellStyle(l.i, l.share)}">${pct(l.share)}</span>`
+    : `<span style="grid-column:2 / 4;color:var(--muted)">${l.answered ? "인용한 사이트 없음" : "이번 주 답변 없음"}</span>`}</li>`).join("");
+  const six = ranked.slice(0, 6);
+  const sixMax = Math.max(...six.map((d) => d.r), 1);
+  $("msites").innerHTML = six.map((d, k) => `<li style="--c:${typeColor(d.t)}"><span class="r">${k + 1}</span><span class="nm">${esc(siteLabel(d.d))}</span><span class="p">${pct(d.share)}</span>
+      <span class="track" aria-hidden="true"><span class="fill" style="display:block;width:${(d.r / sixMax) * 100}%"></span></span>
+      <span class="sub">${esc(TYPE_SHORT[d.t] || d.t)} · AI ${d.by.filter((x) => x > 0).length}곳이 인용</span></li>`).join("");
+
+  // 출처 종류
+  const shares = typeShares(cat).filter((x) => x.responses > 0);
+  const tmax = Math.max(...shares.map((x) => x.share), 0.01);
+  $("bars").innerHTML = shares.map((x) => `<li style="--c:${typeColor(x.type)}">
+      <span class="name"><i aria-hidden="true"></i>${TYPE_NAMES[x.type]}</span>
+      <span class="track" role="img" aria-label="${TYPE_NAMES[x.type]} ${pct(x.share)}"><span class="fill" style="display:block;width:${(x.share / tmax) * 100}%"></span></span>
+      <span class="v">${pct(x.share)}</span></li>`).join("");
 
   $("rx-empty").hidden = true;
   $("rx-body").hidden = false;
@@ -196,9 +202,44 @@ async function showCategory(key) {
   document.title = `${cat.name} — AI 출처 처방전`;
 }
 
+/** 사이트 × AI 한 표. 행은 많이 인용된 사이트에 AI마다 1순위인 사이트를 더한다. 칸은 답변 수 또는 그 AI 답변 가운데 비율. */
+function paintMap() {
+  const { cat, models, ranked, leaders, answers } = shown;
+  const lead = new Set(leaders.filter((l) => l.site).map((l) => l.site));
+  const base = ranked.filter((d, k) => k < MAP_ROWS || lead.has(d.d));
+  const rows = mapAll ? ranked.slice(0, Math.max(MAP_MAX, base.length)).filter((d, k) => k < MAP_MAX || lead.has(d.d)) : base;
+  const extra = Math.min(ranked.length, MAP_MAX) - base.filter((d) => ranked.indexOf(d) < MAP_MAX).length;
+  const rMax = Math.max(...ranked.map((d) => d.r), 1);
+  $("map-lead").textContent = mapMode === "count"
+    ? `이번 주 ${cat.name} 답변 ${answers}개에서 인용이 많은 사이트입니다. AI 열의 숫자는 그 AI가 그 사이트를 인용한 답변 수, 진할수록 자주 읽고, 굵은 테두리는 그 AI의 1순위입니다.`
+    : `AI 열의 비율은 그 AI 답변 가운데 그 사이트를 인용한 답변의 비율입니다. 진할수록 자주 읽고, 굵은 테두리는 그 AI의 1순위입니다.`;
+  $("map").innerHTML = `<thead><tr><th scope="col">순위</th><th scope="col">사이트</th><th scope="col">전체 답변</th>${models.map((m, i) => `<th scope="col" class="ai"><span class="ai-pill" style="--c:${aiColor(i)}">${esc(m.name)}</span></th>`).join("")}</tr></thead><tbody>${
+    rows.map((d) => {
+      const k = ranked.indexOf(d);
+      return `<tr><td>${k + 1}</td>
+        <th scope="row"><div class="dom">${esc(siteLabel(d.d))}</div><div class="kind" style="--c:${typeColor(d.t)}"><i aria-hidden="true"></i>${esc(TYPE_SHORT[d.t] || d.t)}</div>${d.urls.length ? `<details><summary>많이 인용된 글 ${d.urls.length}개</summary><ul>${d.urls.map((u) => `<li><a href="${esc(u.u)}" rel="nofollow noopener" target="_blank">${esc(u.t || u.u)}</a> (${u.r})</li>`).join("")}</ul></details>` : ""}</th>
+        <td class="all"><div class="meter" style="--c:${typeColor(d.t)}"><span class="track" aria-hidden="true"><span class="fill" style="display:block;width:${(d.r / rMax) * 100}%"></span></span><b>${mapMode === "count" ? d.r : pct(d.share)}</b></div></td>${
+        models.map((m, i) => {
+          const answered = cat.surfaces[i][1];
+          if (!answered) return `<td class="cell na"><span>답변 없음</span></td>`;
+          const n = d.by[i], v = n / answered, best = leaders[i].site === d.d;
+          return `<td class="cell${n ? "" : " zero"}" title="${esc(m.name)} · ${esc(siteLabel(d.d))} 답변 ${n}개 (${pct(v)})"><span class="${best ? "best" : ""}" style="${cellStyle(i, v)}">${mapMode === "count" ? n : pct(v)}${best ? `<span class="sr"> (이 AI의 1순위)</span>` : ""}</span></td>`;
+        }).join("")}</tr>`;
+    }).join("")
+  }</tbody>`;
+  $("map-more").hidden = mapAll || extra <= 0;
+  $("map-more").textContent = `사이트 ${extra}곳 더 보기`;
+  for (const b of document.querySelectorAll(".seg button")) b.setAttribute("aria-pressed", String(b.dataset.mode === mapMode));
+}
+
+function prescriptionText() {
+  const items = [...$("rx").querySelectorAll("li")].map((li, k) => `${k + 1}. ${li.querySelector(".t").textContent.replace(/글$/, "")}\n   ${li.querySelector(".d").textContent}`);
+  return `[AI 출처 처방전] ${shown.cat.name} (${shown.cat.week}에 시작한 주)\n${items.join("\n")}\n출처: GenRank.com 데이터로 이 앱이 계산 · ${location.href}`;
+}
+
 // ---------- 내 주소 찾기 ----------
 function aiTags(by) {
-  return `<div class="tags">${catalog.models.map((m, i) => [m.name, by[i]]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([n, k]) => `<span>${esc(n)} ${k}</span>`).join("")}</div>`;
+  return `<div class="tags">${catalog.models.map((m, i) => [m.name, by[i], i]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([n, k, i]) => `<span style="--c:${aiColor(i)}"><i aria-hidden="true"></i>${esc(n)} ${k}</span>`).join("")}</div>`;
 }
 
 async function showFind(addr) {
@@ -295,7 +336,21 @@ async function main() {
       .map((a) => `<a class="chip" href="#find=${encodeURIComponent(a)}">${esc(a)}</a>`).join("");
   }
   setupPicker();
-  $("bars-more").addEventListener("click", () => { $("bars").classList.add("all"); $("bars-more").hidden = true; });
+  $("map-more").addEventListener("click", () => { mapAll = true; paintMap(); });
+  for (const b of document.querySelectorAll(".seg button")) b.addEventListener("click", () => { mapMode = b.dataset.mode; if (shown) paintMap(); });
+  $("rx-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(prescriptionText());
+      $("rx-copied").textContent = "처방을 복사했습니다. 메모나 메신저에 붙여 넣으세요.";
+    } catch {
+      $("rx-copied").textContent = "복사하지 못했습니다. 화면의 글을 직접 골라 복사해 주세요.";
+    }
+  });
+  $("quickform").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = $("qq").value.trim();
+    if (v) location.hash = "find=" + encodeURIComponent(v);
+  });
   $("result").addEventListener("click", (e) => {
     if (!e.target.matches("[data-more]")) return;
     e.target.closest("#result").querySelector("[data-rest]").hidden = false;

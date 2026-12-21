@@ -119,6 +119,7 @@ test("prescription 은 많이 읽는 곳 · AI마다 다른 1순위 · 많이 �
   assert.equal(items[0].title, "네이버 블로그, 그다음 smile-dental.example");
   assert.match(items[0].text, /AI 답변의 30%가 네이버 블로그를 인용했고, 그다음은 smile-dental\.example\(13%\)입니다/);
   assert.equal(items[1].title, "ChatGPT 손님이 많다면 smile-dental.example");
+  assert.equal(items[1].ai, 0);
   assert.match(items[1].text, /ChatGPT는 답변의 20%가 .*AI 2곳이 가장 많이 읽는 사이트가 2곳으로 갈립니다/);
   assert.match(items[2].text, /「후기」\(네이버 블로그, 답변 3개\)/);
   assert.ok(!items.some((x) => /genrank/.test(x.title + x.text)));

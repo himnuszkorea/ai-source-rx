@@ -271,6 +271,7 @@ export function prescription(cat, models) {
     const distinct = new Set(leaders.map((x) => x.site)).size;
     const pick = leaders.filter((x) => x.site !== a.d).sort((x, y) => y.share - x.share)[0] || leaders.slice().sort((x, y) => y.share - x.share)[0];
     items.push({
+      ai: pick.i, // 화면이 이 AI의 색으로 칠한다
       title: `${pick.name} 손님이 많다면 ${siteName(pick.site)}`,
       text:
         `${josa(pick.name, "은는")} 답변의 ${pct(pick.share)}가 ${josa(siteName(pick.site), "을를")} 인용했습니다. ` +

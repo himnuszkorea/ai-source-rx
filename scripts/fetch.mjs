@@ -25,6 +25,13 @@ const MOCK = args.includes("--mock");
 const BUDGET = Number(opt("--budget", 900));
 const PER_MINUTE = Number(opt("--per-minute", 18)); // 대회 키 분당 20건보다 조금 낮게
 
+// 이 앱은 동네 가게를 위한 것이라 서비스·장소 분류만 받는다(제품·인물·콘텐츠 같은 분류는 받지 않는다).
+const SCOPE = ["services", "places"];
+// 법률·노무 업종은 「이 출처를 챙기라」는 처방이 특정 사무소 홍보처럼 읽힐 수 있어 다루지 않는다.
+const EXCLUDE = ["services-legal", "services-professional-labor"];
+const under = (key, roots) => roots.some((r) => key === r || key.startsWith(r + "-"));
+export const inScope = (key) => under(key, SCOPE) && !under(key, EXCLUDE);
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function realClient(key) {
@@ -74,7 +81,7 @@ async function main() {
   const models = modelsRes.models.map((m) => ({ id: m.model_id, name: m.name }));
 
   const catRes = await get("/categories", { limit: 1000 });
-  const tree = catRes.categories.map((c) => ({
+  const tree = catRes.categories.filter((c) => inScope(c.key)).map((c) => ({
     key: c.key,
     name: c.name_ko,
     parent: c.parent_key || null,
@@ -86,7 +93,8 @@ async function main() {
   const have = {};
   for (const f of await readdir(join(DATA, "cat")).catch(() => [])) {
     const c = await readJson(join(DATA, "cat", f), null);
-    if (c) have[c.key] = c.week || "";
+    if (c && inScope(c.key)) have[c.key] = c.week || "";
+    else await rm(join(DATA, "cat", f), { force: true }); // 범위 밖이 된 업종 파일은 지운다
   }
   const todo = tree
     .filter((c) => c.questions > 0)

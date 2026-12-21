@@ -6,7 +6,7 @@
   "scripts": {
     "fetch": "node scripts/fetch.mjs && node scripts/index.mjs",
     "mock": "node scripts/fetch.mjs --mock && node scripts/index.mjs",
-    "test": "node --test test/"
+    "test": "node --test"
   },
   "engines": { "node": ">=20" }
 }

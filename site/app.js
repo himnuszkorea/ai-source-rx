@@ -1,6 +1,6 @@
 import {
-  TYPE_NAMES, TYPE_SHORT, typeShares, surfaceShare, surfaceLeaders, totals,
-  findAddress, normalizeAddress, shardOf, prescription, headline, heatLevel, josa,
+  TYPE_NAMES, TYPE_SHORT, typeShares, siteLeaders, rxSites, totals,
+  findAddress, normalizeAddress, shardOf, prescription, headline, siteHeatLevel, displayDomain, josa,
 } from "./lib.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -154,23 +154,25 @@ async function showCategory(key) {
   void s.offsetWidth;
   s.classList.add("stamp");
 
-  // AI마다: 표(넓은 화면)와 목록(휴대폰)
-  const cols = shares.map((x) => x.type);
-  const leaders = surfaceLeaders(cat, models);
-  $("heat").innerHTML = `<thead><tr><th scope="col" style="width:16%"><span class="sr">AI 서비스</span></th>${cols.map((t) => `<th scope="col" style="width:${(84 / cols.length).toFixed(1)}%">${TYPE_SHORT[t]}</th>`).join("")}</tr></thead><tbody>${
+  // AI마다: 사이트 표(넓은 화면)와 목록(휴대폰). 열은 많이 인용된 사이트에, AI마다 1순위인 사이트를 더한다.
+  const leaders = siteLeaders(cat, models);
+  const ranked = rxSites(cat);
+  const cols = [...new Set([...ranked.slice(0, 6).map((d) => d.d), ...leaders.filter((l) => l.site).map((l) => l.site)])]
+    .map((d) => ranked.find((x) => x.d === d));
+  $("heat").innerHTML = `<thead><tr><th scope="col" style="width:16%"><span class="sr">AI 서비스</span></th>${cols.map((d) => `<th scope="col" class="site" style="width:${(84 / cols.length).toFixed(1)}%">${esc(displayDomain(d.d))}</th>`).join("")}</tr></thead><tbody>${
     models.map((m, i) => {
       const answered = cat.surfaces[i][1];
-      return `<tr><th scope="row">${esc(m.name)}</th>${cols.map((t) => {
+      return `<tr><th scope="row">${esc(m.name)}</th>${cols.map((d) => {
         if (!answered) return `<td class="na">답변 없음</td>`;
-        const v = surfaceShare(cat, i, t);
-        const best = leaders[i].type === t;
-        return `<td class="l${heatLevel(v)}${best ? " best" : ""}" title="${esc(m.name)} · ${TYPE_NAMES[t]} ${pct(v)}">${pct(v)}${best ? `<span class="sr"> (가장 많음)</span>` : ""}</td>`;
+        const v = d.by[i] / answered;
+        const best = leaders[i].site === d.d;
+        return `<td class="l${siteHeatLevel(v)}${best ? " best" : ""}" title="${esc(m.name)} · ${esc(displayDomain(d.d))} 답변 ${d.by[i]}개">${pct(v)}${best ? `<span class="sr"> (가장 많음)</span>` : ""}</td>`;
       }).join("")}</tr>`;
     }).join("")
   }</tbody>`;
-  $("leaders").innerHTML = leaders.map((l) => `<li><b>${esc(l.name)}</b>${l.type
-    ? `<span>${TYPE_SHORT[l.type]}<span class="pill" style="background:var(--h${heatLevel(l.share)});${heatLevel(l.share) === 4 ? "color:#fff" : ""}">${pct(l.share)}</span></span>`
-    : `<span>이번 주 답변 없음</span>`}</li>`).join("");
+  $("leaders").innerHTML = leaders.map((l) => `<li><b>${esc(l.name)}</b>${l.site
+    ? `<span>${esc(displayDomain(l.site))}<span class="pill" style="background:var(--h${siteHeatLevel(l.share)});${siteHeatLevel(l.share) === 4 ? "color:#fff" : ""}">${pct(l.share)}</span></span>`
+    : `<span>${l.answered ? "많이 인용된 사이트 없음" : "이번 주 답변 없음"}</span>`}</li>`).join("");
 
   // 많이 읽은 사이트
   $("sites-lead").textContent = `이번 주 ${cat.name} 답변에서 인용이 많은 순서입니다. 「많이 인용된 글」을 누르면 펼쳐집니다.`;
@@ -181,8 +183,8 @@ async function showCategory(key) {
       const n = d.by.filter((x) => x > 0).length;
       const who = models.map((m, j) => [m.name, d.by[j]]).filter(([, k]) => k > 0).sort((x, y) => y[1] - x[1]);
       return `<tr><td class="rank">${i + 1}</td>
-        <th scope="row"><span class="dom">${esc(d.d)}</span>${d.urls.length ? `<details><summary>많이 인용된 글 ${d.urls.length}개</summary><ul>${d.urls.map((u) => `<li><a href="${esc(u.u)}" rel="nofollow noopener" target="_blank">${esc(u.t || u.u)}</a> (${u.r})</li>`).join("")}</ul></details>` : ""}</th>
-        <td><span class="dot" style="--c:var(--t-${esc(d.t)})">${d.t === "other" ? "가게·기타" : TYPE_SHORT[d.t] || esc(d.t)}</span></td>
+        <th scope="row"><span class="dom">${esc(displayDomain(d.d))}</span>${d.urls.length ? `<details><summary>많이 인용된 글 ${d.urls.length}개</summary><ul>${d.urls.map((u) => `<li><a href="${esc(u.u)}" rel="nofollow noopener" target="_blank">${esc(u.t || u.u)}</a> (${u.r})</li>`).join("")}</ul></details>` : ""}</th>
+        <td><span class="dot" style="--c:var(--t-${esc(d.t)})">${TYPE_SHORT[d.t] || esc(d.t)}</span></td>
         <td title="${esc(who.map(([nm, k]) => `${nm} ${k}`).join(", "))}">${n === models.length ? `${n}곳 모두` : `${n}곳`}</td>
         <td><div class="meter"><span class="track" aria-hidden="true"><span class="fill" style="display:block;width:${(d.r / topR) * 100}%"></span></span><b>${d.r}</b></div></td></tr>`;
     }).join("")

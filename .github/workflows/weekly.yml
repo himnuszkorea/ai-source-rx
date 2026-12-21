@@ -1,0 +1,54 @@
+name: 주간 자료 받기와 배포
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # 월요일 12:00 KST. 일요일에 시작한 주가 끝난 뒤에, 일요일의 기본 한도를 피해서 돈다
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: weekly
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - name: GenRank.com 자료 받기
+        if: github.event_name != 'push'
+        env:
+          GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
+        run: |
+          node scripts/fetch.mjs --budget ${{ vars.FETCH_BUDGET || 900 }}
+          node scripts/index.mjs
+      - name: 바뀐 자료 저장
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data
+          git diff --cached --quiet || git commit -m "자료: $(date -u +%F) 주간 수집"
+          git push
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

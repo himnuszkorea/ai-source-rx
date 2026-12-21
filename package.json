@@ -1,0 +1,12 @@
+{
+  "name": "ai-source-rx",
+  "private": true,
+  "type": "module",
+  "description": "AI 출처 처방전 — 업종마다 AI가 어디서 읽고 답하는지 GenRank.com 인용 출처 데이터로 보여 준다",
+  "scripts": {
+    "fetch": "node scripts/fetch.mjs && node scripts/index.mjs",
+    "mock": "node scripts/fetch.mjs --mock && node scripts/index.mjs",
+    "test": "node --test test/"
+  },
+  "engines": { "node": ">=20" }
+}

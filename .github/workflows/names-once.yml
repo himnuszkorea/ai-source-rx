@@ -1,0 +1,26 @@
+# 한 번만 쓰는 실행. names-once 가지에 올릴 때만 돌고, main(공개 사이트)과 매주 수집은 건드리지 않는다.
+name: 지역 장례식장 이름 한 번 받기
+on:
+  push:
+    branches: [names-once]
+permissions:
+  contents: read
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 이름과 횟수 받기
+        env:
+          GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
+        run: node scripts/names.mjs names.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: names
+          path: names.json
+          retention-days: 1
